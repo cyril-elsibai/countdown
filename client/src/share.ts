@@ -2,13 +2,14 @@
  * Native share sheet (WhatsApp, Messages…) on phones; clipboard elsewhere.
  * Returns what happened so the caller can say "Link copied".
  *
- * The site image (og-image.png) goes along as a file: Instagram never builds a
- * link preview, so without it a share there is just a bare link. Call
+ * A story-sized image (share-story.png) goes along as a file: Instagram never
+ * builds a link preview and drops the text and link, so the image itself says
+ * what the game is and where to play it. Call
  * preloadShareImage() when the share button appears: fetching it on tap would
  * use up the tap, and iOS then refuses to open the share sheet.
  */
 
-const IMAGE_URL = '/og-image.png?v=2';
+const IMAGE_URL = '/share-story.png';
 let image: File | null = null;
 let loading = false;
 
