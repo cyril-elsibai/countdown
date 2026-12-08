@@ -14,7 +14,7 @@
 import { useState, useEffect } from 'react';
 import { track } from '@vercel/analytics/react';
 import { groupsApi, Group, GroupLeaderboardResponse } from '../../api';
-import { shareLink } from '../../share';
+import { shareLink, preloadShareImage } from '../../share';
 import { bandFromDifference, formatDuration } from './format';
 
 interface GroupBoardProps {
@@ -31,6 +31,8 @@ export default function GroupBoard({ group, onLeft, onRenamed, onSelectPlayer, m
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [alias, setAlias] = useState<string | null>(null);  // null = rename form closed
+
+  useEffect(preloadShareImage, []);
 
   useEffect(() => {
     setData(null);

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { track } from '@vercel/analytics/react';
 import { friendsApi, Friend } from '../api';
+import { shareLink, preloadShareImage } from '../share';
 
 interface FriendsModalProps {
   userId?: string;
@@ -14,6 +15,8 @@ export default function FriendsModal({ userId, onClose }: FriendsModalProps) {
   const [friendsLoading, setFriendsLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(preloadShareImage, []);
 
   useEffect(() => {
     loadFriends();
@@ -58,14 +61,7 @@ export default function FriendsModal({ userId, onClose }: FriendsModalProps) {
     const url = `${window.location.origin}/?invite=${userId}`;
     const text = 'Play 6/7 Numbers with me, a daily number puzzle.';
     track('invite_shared');
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: '6/7 Numbers', text, url });
-      } catch {
-        // user cancelled — do nothing
-      }
-    } else {
-      await navigator.clipboard.writeText(`${text}\n${url}`);
+    if (await shareLink(text, url) === 'copied') {
       setMessage('Invite link copied');
     }
   };

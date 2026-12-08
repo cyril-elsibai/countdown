@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { track } from '@vercel/analytics/react';
 import { gameApi, authApi, friendsApi, dashboardApi, Frame, clearToken, isLoggedIn, setToken, User, PreviousResult, UserStats, SharedFrameResponse, InviteResponse, groupsApi, GroupInviteResponse } from './api';
+import { shareLink, preloadShareImage } from './share';
 import AuthForm from './components/AuthForm';
 import ResetPasswordForm from './components/ResetPasswordForm';
 import Profile from './components/Profile';
@@ -389,9 +390,10 @@ export default function App() {
     };
   }, [gamePhase, frame]);
 
-  // A new game re-opens the result sheet next time it is won
+  // A new game re-opens the result sheet next time it is won; a win readies the share image
   useEffect(() => {
     if (!gameWon) setResultClosed(false);
+    else preloadShareImage();
   }, [gameWon]);
 
   // Sync currentBest to activeFrameRef
@@ -700,14 +702,7 @@ export default function App() {
     const url = `${window.location.origin}/play/${frame?.id}${user ? `?from=${user.id}` : ''}`;
     track('share_result', { daily: currentRoute === 'home', loggedIn: !!user });
 
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: '6/7 Numbers', text, url });
-      } catch {
-        // user cancelled — do nothing
-      }
-    } else {
-      await navigator.clipboard.writeText(`${text}\n${url}`);
+    if (await shareLink(text, url) === 'copied') {
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 2500);
     }
