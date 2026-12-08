@@ -27,7 +27,10 @@ export async function shareLink(text: string, url: string): Promise<'shared' | '
   if (navigator.share) {
     const files = image && navigator.canShare?.({ files: [image] }) ? [image] : undefined;
     try {
-      await navigator.share({ title: '6/7 Numbers', text, url, ...(files && { files }) });
+      // With an image, iMessage drops the separate link: put it in the text instead
+      await navigator.share(files
+        ? { title: '6/7 Numbers', text: `${text}\n${url}`, files }
+        : { title: '6/7 Numbers', text, url });
       return 'shared';
     } catch {
       return 'cancelled';
