@@ -24,10 +24,17 @@
  * The service ensures no two daily challenges have the same tile/target
  * combination. This is checked by sorting tiles and comparing.
  *
+ * REACHABILITY:
+ * Every frame stores the closest value its tiles can reach (closestPossible).
+ * A frame with no exact solution is kept, as in the show, unless that closest
+ * value misses the target by more than MAX_CLOSEST_POSSIBLE_GAP.
+ *
  * @module server/services/frameGenerator
  */
 
 import { prisma } from '../db';
+import { MAX_CLOSEST_POSSIBLE_GAP } from '../config';
+import { closestPossible } from './frameSolver';
 
 // =============================================================================
 // NUMBER POOLS
@@ -208,6 +215,18 @@ export function validateFrame(tiles: number[], targetNumber: number): { valid: b
   return { valid: true };
 }
 
+/**
+ * Whether a frame's best reachable value misses its target by too much to be a
+ * fair challenge (more than MAX_CLOSEST_POSSIBLE_GAP).
+ *
+ * @example
+ * isTooFarFromTarget(775, 774); // false: a near miss, kept
+ * isTooFarFromTarget(999, 756); // true: never offered
+ */
+export function isTooFarFromTarget(targetNumber: number, closest: number): boolean {
+  return Math.abs(targetNumber - closest) > MAX_CLOSEST_POSSIBLE_GAP;
+}
+
 // =============================================================================
 // UNIQUENESS FUNCTIONS
 // =============================================================================
@@ -264,8 +283,9 @@ export async function isFrameUnique(tiles: number[], targetNumber: number, exclu
 /**
  * Generate Unique Frame
  *
- * Generates a frame that doesn't duplicate any existing frame.
- * Uses retry logic in case of (rare) collisions.
+ * Generates a frame that doesn't duplicate any existing frame and whose tiles
+ * can get close enough to the target (see isTooFarFromTarget). Uses retry logic
+ * for both, each rare (about 1% of draws are too far).
  *
  * @param maxAttempts - Maximum number of generation attempts (default: 100)
  * @returns A unique frame, or null if unable to generate one
@@ -278,14 +298,18 @@ export async function isFrameUnique(tiles: number[], targetNumber: number, exclu
  *   // Handle failure (extremely rare)
  * }
  */
-export async function generateUniqueFrame(maxAttempts = 100): Promise<{ tiles: number[]; targetNumber: number } | null> {
-  // Try up to maxAttempts times to generate a unique frame
+export async function generateUniqueFrame(maxAttempts = 100): Promise<{ tiles: number[]; targetNumber: number; closestPossible: number } | null> {
+  // Try up to maxAttempts times to generate a fair, unique frame
   for (let i = 0; i < maxAttempts; i++) {
     const frame = generateFrame();
 
+    // Solved first: it needs no database round trip
+    const closest = closestPossible(frame.tiles, frame.targetNumber);
+    if (isTooFarFromTarget(frame.targetNumber, closest)) continue;
+
     // Check if this combination already exists
     if (await isFrameUnique(frame.tiles, frame.targetNumber)) {
-      return frame; // Found a unique one!
+      return { ...frame, closestPossible: closest }; // Found a unique one!
     }
 
     // Collision - try again (very rare given the number of possible combinations)
@@ -395,6 +419,7 @@ export async function ensureYearOfChallenges(startDate?: Date): Promise<{ create
             date: new Date(dateKey + 'T00:00:00.000Z'),
             tiles: frame.tiles,
             targetNumber: frame.targetNumber,
+            closestPossible: frame.closestPossible,
             name: `Daily #${nextDailyNumber}`,
           },
         });
@@ -428,3 +453,27 @@ export async function ensureYearOfChallenges(startDate?: Date): Promise<{ create
   };
 }
 
+/**
+ * Backfill Closest Possible
+ *
+ * Computes closestPossible for frames that don't have it yet: those created before
+ * the column existed. Run on server start; once every frame has it, this is a
+ * single empty query. Frames are only measured here, never changed.
+ *
+ * @returns How many frames were filled in
+ */
+export async function backfillClosestPossible(): Promise<number> {
+  const frames = await prisma.frame.findMany({
+    where: { closestPossible: null },
+    select: { id: true, tiles: true, targetNumber: true },
+  });
+
+  for (const frame of frames) {
+    await prisma.frame.update({
+      where: { id: frame.id },
+      data: { closestPossible: closestPossible(frame.tiles, frame.targetNumber) },
+    });
+  }
+
+  return frames.length;
+}

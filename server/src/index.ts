@@ -35,7 +35,7 @@ import adminRoutes from './routes/admin';
 import dashboardRoutes from './routes/dashboard';
 import wordleRoutes from './routes/wordle';
 import { prisma } from './db';
-import { ensureYearOfChallenges } from './services/frameGenerator';
+import { ensureYearOfChallenges, backfillClosestPossible } from './services/frameGenerator';
 import { ensureYearOfWords } from './services/wordleService';
 import { runPointsCalculation } from './services/pointsCalculator';
 import { runWordlePointsCalculation } from './services/wordlePointsCalculator';
@@ -203,6 +203,10 @@ async function main() {
     } else {
       console.log(`All ${existing} daily challenges already exist`);
     }
+
+    // Step 2a: Measure frames made before closestPossible existed (a no-op once done)
+    const measured = await backfillClosestPossible();
+    if (measured > 0) console.log(`Computed closest possible value for ${measured} frames`);
 
     // Step 2b: Ensure a full year of daily words (67words) exists
     console.log('Checking daily words (67words)...');

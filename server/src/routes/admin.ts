@@ -30,7 +30,9 @@ import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
-import { validateFrame, isFrameUnique, generateUniqueFrame, getNextDailyNumber, ensureYearOfChallenges } from '../services/frameGenerator';
+import { validateFrame, isFrameUnique, generateUniqueFrame, getNextDailyNumber, ensureYearOfChallenges, isTooFarFromTarget } from '../services/frameGenerator';
+import { closestPossible } from '../services/frameSolver';
+import { MAX_CLOSEST_POSSIBLE_GAP } from '../config';
 import { runPointsCalculation, getCalculationHistory, isCalculationRunning } from '../services/pointsCalculator';
 import { runWordlePointsCalculation } from '../services/wordlePointsCalculator';
 import { getAnswers6, getAnswers7, getNextDailyWordNumber, wordLengthForDailyNumber, ensureYearOfWords } from '../services/wordleService';
@@ -419,6 +421,7 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
     // Variables to hold the final values
     let finalTiles: number[];
     let finalTarget: number;
+    let finalClosest: number;
 
     if (generateRandom) {
       // OPTION 1: Generate a random unique frame
@@ -428,6 +431,7 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
       }
       finalTiles = generated.tiles;
       finalTarget = generated.targetNumber;
+      finalClosest = generated.closestPossible;
     } else {
       // OPTION 2: Use manually provided values
       if (!tiles || !targetNumber) {
@@ -441,6 +445,16 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
       const validation = validateFrame(finalTiles, finalTarget);
       if (!validation.valid) {
         return res.status(400).json({ error: validation.error });
+      }
+
+      // A hand-made frame must be as fair as a generated one: no exact solution is
+      // fine, but the tiles must get within MAX_CLOSEST_POSSIBLE_GAP of the target
+      finalClosest = closestPossible(finalTiles, finalTarget);
+      if (isTooFarFromTarget(finalTarget, finalClosest)) {
+        return res.status(400).json({
+          error: `These tiles can't get closer than ${finalClosest} (${Math.abs(finalTarget - finalClosest)} away). ` +
+            `A challenge must be reachable within ${MAX_CLOSEST_POSSIBLE_GAP}.`,
+        });
       }
     }
 
@@ -467,6 +481,7 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
         data: {
           tiles: finalTiles,
           targetNumber: finalTarget,
+          closestPossible: finalClosest,
           isManual,
         },
       });
@@ -478,6 +493,7 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
           date,
           tiles: finalTiles,
           targetNumber: finalTarget,
+          closestPossible: finalClosest,
           isManual,
           name: `Daily #${dailyNumber}`,
         },

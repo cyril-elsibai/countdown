@@ -99,6 +99,7 @@ router.get('/daily', optionalAuth, async (req: AuthRequest, res: Response) => {
         data: {
           tiles: generated.tiles,
           targetNumber: generated.targetNumber,
+          closestPossible: generated.closestPossible,
           date: today,
           name: `Daily #${dailyNumber}`,
         },
@@ -235,7 +236,7 @@ router.post('/random', requireAuth, async (req: AuthRequest, res: Response) => {
           return res.status(500).json({ error: 'Failed to generate unique frame' });
         }
 
-        const { tiles, targetNumber } = generated;
+        const { tiles, targetNumber, closestPossible } = generated;
 
         // Save the frame to the database with a unique friendly name
         const name = await generateUniqueName();
@@ -244,6 +245,7 @@ router.post('/random', requireAuth, async (req: AuthRequest, res: Response) => {
           data: {
             tiles,
             targetNumber,
+            closestPossible,
             date: null,
             name,
           },

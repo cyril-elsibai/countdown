@@ -172,6 +172,10 @@ model Frame {
   solvedCount       Int      @default(0)           // GameResults where solved=true
   completionPercent Int      @default(0)           // (solvedCount/totalAttempts)*100
 
+  // Closest value the tiles can reach (see services/frameSolver.ts). Equal to
+  // targetNumber when solvable; null until computed. Not sent to players yet.
+  closestPossible   Int?
+
   // Relations
   gameResults   GameResult[]       // All submissions for this frame
   dailyAttempts DailyAttempt[]     // Daily challenge attempts (for timing)
