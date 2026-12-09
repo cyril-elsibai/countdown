@@ -16,3 +16,9 @@
  * and the admin can't create one by hand.
  */
 export const MAX_CLOSEST_POSSIBLE_GAP = 5;
+
+/**
+ * Days after a daily's own date before players are told whether it was solvable.
+ * 1 = the next day: the daily is over, so the answer can't help anyone play it.
+ */
+export const SOLVABILITY_PUBLISH_DELAY_DAYS = 1;

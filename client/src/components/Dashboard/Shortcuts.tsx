@@ -8,6 +8,8 @@
  *   - the newest past daily you haven't played
  *   - the newest daily you didn't solve but someone else did
  *   - the newest daily a friend solved and you haven't
+ *   - the newest frame you played without solving that has an exact solution
+ *     (past dailies and random frames; told only once the daily is over)
  * Each row shows the newest match not already shown above it, and how many
  * more there are. Today's daily
  * isn't included: the dock below already has a button for it. Rows with no
@@ -50,6 +52,10 @@ export default function Shortcuts({ onPlayFrame }: ShortcutsProps) {
       title: p => `Solved by ${p.friendName}`,
       detail: p => p.yourResult != null ? awayText(p) : 'not played',
     },
+    // Older servers don't send it: the row is simply left out
+    ...(data.solvableUnsolved
+      ? [{ key: 'solvable', group: data.solvableUnsolved, title: () => 'Solvable, you didn\u2019t solve it', detail: awayText }]
+      : []),
   ];
 
   // The lists overlap; each row shows the newest daily not already shown above it
@@ -68,8 +74,9 @@ export default function Shortcuts({ onPlayFrame }: ShortcutsProps) {
       <h3 className="section-label">Jump to</h3>
       <ul className="list">
         {rows.map(({ key, title, group, detail, pick }) => {
-          const name = `Daily #${pick.dailyNumber}`;
-          const extra = [name, shortDate(pick.date), detail(pick), group.count > 1 ? `+${group.count - 1} more` : '']
+          // Random frames have a name but no number or date
+          const name = pick.name ?? `Daily #${pick.dailyNumber}`;
+          const extra = [name, pick.date ? shortDate(pick.date) : '', detail(pick), group.count > 1 ? `+${group.count - 1} more` : '']
             .filter(Boolean)
             .join(' · ');
           return (

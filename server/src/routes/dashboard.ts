@@ -11,6 +11,7 @@
 
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { publishedSolvable } from '../services/solvability';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 
 const router = Router();
@@ -55,7 +56,8 @@ function getDailyNumber(name: string | null): number | null {
  *       solved: boolean,
  *       duration: number | null,
  *       result: number | null
- *     } | null
+ *     } | null,
+ *     solvable: boolean | null  // has an exact solution; null until published (the next day)
  *   }]
  * }
  */
@@ -131,6 +133,7 @@ router.get('/history', requireAuth, async (req: AuthRequest, res: Response) => {
           duration: userResult.duration,
           result: userResult.result,
         } : null,
+        solvable: publishedSolvable(frame, !!userResult),
       };
     });
 
@@ -156,11 +159,15 @@ router.get('/history', requireAuth, async (req: AuthRequest, res: Response) => {
  *
  * Response:
  * {
- *   unplayed:      { count, items: Pick[] }  // past dailies you never submitted
- *   othersSolved:  { count, items: Pick[] }  // you submitted but didn't solve; someone else did
- *   friendsSolved: { count, items: Pick[] }  // a friend solved it, you haven't
+ *   unplayed:         { count, items: Pick[] }  // past dailies you never submitted
+ *   othersSolved:     { count, items: Pick[] }  // you submitted but didn't solve; someone else did
+ *   friendsSolved:    { count, items: Pick[] }  // a friend solved it, you haven't
+ *   solvableUnsolved: { count, items: Pick[] }  // you played it without solving it, and it has an
+ *                                               // exact solution: past dailies and random frames,
+ *                                               // newest play first (see services/solvability)
  * }
- * Pick = { id, dailyNumber, date, targetNumber, yourResult: number | null, friendName?: string }
+ * Pick = { id, name, dailyNumber, date, targetNumber, yourResult: number | null, friendName?: string }
+ * (date and dailyNumber are null for a random frame)
  */
 router.get('/suggestions', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
@@ -189,8 +196,9 @@ router.get('/suggestions', requireAuth, async (req: AuthRequest, res: Response) 
 
     type Pick = {
       id: string;
+      name: string;
       dailyNumber: number | null;
-      date: string;
+      date: string | null;
       targetNumber: number;
       yourResult: number | null;
       friendName?: string;
@@ -205,6 +213,7 @@ router.get('/suggestions', requireAuth, async (req: AuthRequest, res: Response) 
 
       const pick: Pick = {
         id: frame.id,
+        name: frame.name,
         dailyNumber: getDailyNumber(frame.name),
         date: frame.date!.toISOString(),
         targetNumber: frame.targetNumber,
@@ -218,11 +227,34 @@ router.get('/suggestions', requireAuth, async (req: AuthRequest, res: Response) 
       if (friendWin) friendsSolved.push({ ...pick, friendName: friendWin.user?.name ?? 'A friend' });
     }
 
+    // Played, not solved, and solvable. Built from your own results rather than the
+    // dailies above, because it also covers random frames
+    const unsolvedPlays = await prisma.gameResult.findMany({
+      where: { userId: req.userId, solved: false },
+      orderBy: { playedAt: 'desc' },
+      select: {
+        result: true,
+        frame: { select: { id: true, name: true, date: true, targetNumber: true, closestPossible: true } },
+      },
+    });
+    const solvableUnsolved: Pick[] = unsolvedPlays
+      // Played by the asker by construction; today's and later dailies stay unpublished
+      .filter(play => publishedSolvable(play.frame, true) === true)
+      .map(play => ({
+        id: play.frame.id,
+        name: play.frame.name,
+        dailyNumber: getDailyNumber(play.frame.name),
+        date: play.frame.date?.toISOString() ?? null,
+        targetNumber: play.frame.targetNumber,
+        yourResult: play.result,
+      }));
+
     const summarize = (list: Pick[]) => ({ count: list.length, items: list.slice(0, 5) });
     res.json({
       unplayed: summarize(unplayed),
       othersSolved: summarize(othersSolved),
       friendsSolved: summarize(friendsSolved),
+      solvableUnsolved: summarize(solvableUnsolved),
     });
   } catch (error) {
     console.error('Suggestions error:', error);

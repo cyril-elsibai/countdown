@@ -735,8 +735,9 @@ export interface UserChallengeResult {
 /** One past daily suggested as a shortcut on the dashboard. */
 export interface SuggestionPick {
   id: string;
-  dailyNumber: number | null;
-  date: string;
+  name?: string;              // frame name ("Daily #12" or "Brisk Sparrow"); missing on older servers
+  dailyNumber: number | null; // null for a random frame
+  date: string | null;        // null for a random frame
   targetNumber: number;
   yourResult: number | null;
   friendName?: string;
@@ -752,6 +753,7 @@ export interface SuggestionsResponse {
   unplayed: SuggestionGroup;      // past dailies never submitted
   othersSolved: SuggestionGroup;  // submitted, not solved, someone else solved it
   friendsSolved: SuggestionGroup; // a friend solved it, you haven't
+  solvableUnsolved?: SuggestionGroup; // played, not solved, has an exact solution (dailies + random); missing on older servers
 }
 
 export interface HistoryChallenge {
@@ -762,6 +764,7 @@ export interface HistoryChallenge {
   tiles: number[];
   difficulty: ChallengeDifficulty;
   userResult: UserChallengeResult | null;  // null if user hasn't played
+  solvable?: boolean | null;               // has an exact solution; null until published (the next day)
 }
 
 /**
