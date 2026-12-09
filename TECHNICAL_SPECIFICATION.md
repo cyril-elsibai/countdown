@@ -270,8 +270,10 @@ completion% = solves / attempts on that frame (attempts include started-but-aban
 | tiles | Int[] | Required | 6 number tiles |
 | targetNumber | Int | Required | Target (101-999) |
 | date | DateTime | Unique, Optional | Daily challenge date |
+| name | String | Unique | "Daily #64" for dailies, "Brisk Sparrow" for random frames |
 | isManual | Boolean | Default: false | Admin-created flag |
 | createdAt | DateTime | Default: now() | Creation time |
+| closestPossible | Int | Optional | Closest value the tiles can reach; equals targetNumber when solvable, null until computed. Never sent to players (see 7.6) |
 
 #### GameResult
 | Column | Type | Constraints | Description |
@@ -606,7 +608,7 @@ Lists challenges (15 days past to 15 days future).
 ```
 
 #### PUT /api/admin/challenges/:date
-Creates or updates a challenge.
+Updates the existing daily of that date (new tiles and target, same date and name). It never creates one: dailies are generated a year ahead at server startup, and a daily created by hand at a date without a frame would take a "Daily #N" number that the yearly generation hands out again later (duplicate name, failed startup).
 
 **Request (Manual):**
 ```json
@@ -622,6 +624,13 @@ Creates or updates a challenge.
   "generateRandom": true
 }
 ```
+
+**Response (200):** `{ "challenge": { id, date, tiles, targetNumber, isManual, createdAt }, "created": false }`. `created` is always false, kept for older admin clients.
+
+**Errors:**
+- 400: invalid date format
+- 400: invalid tiles or target, combination already used, or tiles that can't get within 5 of the target, e.g. "These tiles can't get closer than 384 (430 away). A challenge must be reachable within 5." (see 7.6)
+- 404: "No daily challenge on this date. Dailies are generated a year ahead; only existing ones can be edited."
 
 ---
 
@@ -761,6 +770,35 @@ type KeyState = {
 - Subtraction: `num2 < num1` (result must be positive)
 - Division: `num1 % num2 === 0` (result must be integer)
 - Results become available as new "keys" for subsequent rows
+
+### 7.6 Solvability
+
+Like the TV show, some frames have no exact solution, and recognizing that is part of the skill. They stay in the game. Only frames whose tiles can't get close at all are refused.
+
+**Measuring** (`server/src/services/frameSolver.ts`):
+- `closestPossible(tiles, target)` searches every combination under the rules of 7.5 (not every tile has to be used) and returns the reachable value nearest to the target. The search is exhaustive, so "no exact solution" is a proof.
+- Cost: under 30 ms per frame in the worst case; the 707 frames in prod were measured in 1.3 s.
+- The result is stored in `Frame.closestPossible` for every frame: dailies generated a year ahead, random frames, the daily fallback and admin edits. At startup, `backfillClosestPossible()` fills any frame still at null.
+
+**Refusing absurd frames** (setting `MAX_CLOSEST_POSSIBLE_GAP = 5` in `server/src/config.ts`):
+- A frame whose closest value is more than 5 away from its target is never generated, and the admin can't save one.
+- Example of a refused draw: tiles 2 4 4 1 6 1 for 814, best 384.
+- Example of a kept one: tiles 1 6 4 75 6 7 for 775, best 774 (1 away, no exact solution).
+- In Dec 2026, prod held 35 dailies (out of 707) with no exact solution, mostly 1 away. The three future ones more than 5 away (#449, #579, #597) were replaced by `server/src/scripts/replace-unfair-future-dailies.ts` (dry run by default, `--apply` to write; it skips frames someone has opened). The past ones (#32, #57, #171) were kept.
+
+**Publishing** (`server/src/services/solvability.ts`):
+- Players are only told "solvable" or "not solvable", never the closest value.
+- A daily is published `SOLVABILITY_PUBLISH_DELAY_DAYS` (1) after its date, i.e. the next day, once it is over.
+- A random frame is published to a player once that player has played it.
+- Before publication, the API sends `null`.
+
+**Where players see it:**
+- Calendar day sheet (`ChallengeSheet.tsx`): a "Solvable: Yes / No" row. Not on the calendar grid. A past daily with no exact solution keeps its "Try again" button on purpose: the player knows to aim for the closest.
+- "Jump to" (`Shortcuts.tsx`): a row "Solvable, you didn't solve it", listing frames the player played without solving that have an exact solution, newest first. Today's daily and later dailies are never listed.
+
+**API:**
+- `GET /api/dashboard/history`: each challenge carries `solvable: boolean | null`.
+- `GET /api/dashboard/suggestions`: adds a `solvableUnsolved: { count, items }` group; picks now carry `name`, and `date` is null for random frames.
 
 ---
 
@@ -958,10 +996,12 @@ All colors are defined as CSS custom properties in the `:root` block at the top 
 ### 9.2 Capabilities
 
 1. **View Challenges**: 30-day window (15 past, 15 future)
-2. **Edit Future Challenges**: Cannot edit today or past
+2. **Edit Existing Future Dailies**: only dailies that already exist (generated a year ahead) can be edited, never created; the date and "Daily #N" name stay the same. The admin UI only offers dates after today.
 3. **Manual Entry**: Set specific tiles and target
 4. **Random Generation**: Generate unique random values
 5. **Statistics**: View play count and success rate
+
+**Known gap:** "not today, not the past" is only enforced by the admin UI. The server (`PUT /api/admin/challenges/:date`) accepts any date that has a daily, including one already played. The header comment of `server/src/routes/admin.ts` still claims the server refuses them.
 
 ### 9.3 Validation Rules
 
@@ -971,6 +1011,9 @@ Manual challenges must pass:
 - Max 2 tiles > 10 (large numbers)
 - Target: 101-999
 - Unique tile/target combination
+- Tiles must get within 5 of the target (`MAX_CLOSEST_POSSIBLE_GAP`, see 7.6)
+
+Random generation already follows all of these rules.
 
 ---
 
@@ -1102,13 +1145,7 @@ app.use(cors({
 
 ### 12.3 Email Service Integration
 
-Currently, verification and reset links are logged to console. For production:
-
-1. Choose an email service (SendGrid, AWS SES, etc.)
-2. Modify the following files to send actual emails:
-   - `server/src/routes/auth.ts` - Registration verification
-   - `server/src/routes/auth.ts` - Password reset
-   - `server/src/routes/auth.ts` - Resend verification
+Verification and password reset emails are sent through Resend (`server/src/services/email.ts`, from noreply@67numbers.com), using the `RESEND_API_KEY` variable on Railway. Without the key (local development) the client is built with a placeholder so the server still starts.
 
 ---
 
@@ -1116,30 +1153,37 @@ Currently, verification and reset links are logged to console. For production:
 
 ### 13.1 Known Limitations
 
-1. **Email Delivery**: Currently logs to console; needs email service
-2. **Rate Limiting**: No rate limiting on auth endpoints
-3. **Input Validation**: Client-side validation only for game moves
-4. **Mobile Optimization**: Basic responsive design
+*Reviewed 2026-12-09.*
+
+1. **Rate Limiting**: No rate limiting on auth endpoints
+2. **Input Validation**: The server trusts the submitted result. `POST /api/game/frame/:id/submit` compares `result` with the target but does not replay `expression` against the tiles
+3. **Admin date check**: editing today's or past dailies is only blocked by the admin UI (see 9.2)
+4. **Testing**: No automated tests; features are tested by hand on a throwaway local database and with a headless browser
+5. **Link previews**: a shared `/play/...` link shows the site's generic preview, not the frame (would need meta tags rendered by the server)
+6. **Friend requests**: clicking Cancel on a stale pending request that was already accepted removes the friendship. Accepted as low risk
+7. **67words**: not deployed (no domain, no Vercel project); runs locally only
 
 ### 13.2 Recommended Improvements
 
-1. **Email Service**: Integrate SendGrid or similar
-2. **Rate Limiting**: Add express-rate-limit middleware
-3. **Server-Side Validation**: Validate tile usage on submission
-4. **Accessibility**: Screen reader support, keyboard navigation
-5. **PWA**: Add service worker for offline capability
-6. **Testing**: Add unit and integration tests
+1. **Rate Limiting**: Add express-rate-limit middleware (new dependency, to discuss)
+2. **Server-Side Validation**: Replay the submitted expression against the tiles
+3. **Accessibility**: Screen reader support, keyboard navigation
+4. **Testing**: Add unit tests, starting with pure services (`frameSolver`, `solvability`)
 
-### 13.3 Recently Implemented Features
+### 13.3 Implemented Since the First Version
 
 1. **Per-Frame Leaderboards**: Global and friends-only rankings per frame
 2. **Multi-tier Ranking**: Sorted by solved → closest to target → fastest time
 3. **Random Frame Challenges**: Unlimited random frames with friend matching
-4. **Dashboard**: Challenge history calendar, leaderboards, friends activity
+4. **Dashboard**: Calendar, ranks, stats and history tabs, "Jump to" suggestions
 5. **Auth-Required Submissions**: Prevents anonymous submissions, prompts sign-in
-6. **Post-Solve Redirect**: Auto-redirect to dashboard after completing daily
+6. **Post-Solve Redirect**: Auto-redirect to dashboard after completing today's daily
+7. **Email**: Verification and password reset through Resend (see 12.3)
+8. **PWA**: Manifest and service worker (`client/public/sw.js`, static assets only, never HTML)
+9. **Review a Solved Frame**: Replay your own stored solution on the board
+10. **Solvability**: Measured for every frame, absurd draws refused, published the next day (see 7.6)
 
-### 13.3 Security Considerations
+### 13.4 Security Considerations
 
 1. Implement rate limiting on authentication endpoints
 2. Add CAPTCHA for registration
@@ -1174,7 +1218,7 @@ Currently, verification and reset links are logged to console. For production:
 | DELETE | /api/friends/:id | User | Remove friend |
 | POST | /api/admin/login | - | Admin login |
 | GET | /api/admin/challenges | Admin | List challenges |
-| PUT | /api/admin/challenges/:date | Admin | Save challenge |
+| PUT | /api/admin/challenges/:date | Admin | Edit an existing daily |
 
 ### Status Codes
 
