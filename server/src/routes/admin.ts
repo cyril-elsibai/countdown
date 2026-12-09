@@ -30,7 +30,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
-import { validateFrame, isFrameUnique, generateUniqueFrame, getNextDailyNumber, ensureYearOfChallenges, isTooFarFromTarget } from '../services/frameGenerator';
+import { validateFrame, isFrameUnique, generateUniqueFrame, ensureYearOfChallenges, isTooFarFromTarget } from '../services/frameGenerator';
 import { closestPossible } from '../services/frameSolver';
 import { MAX_CLOSEST_POSSIBLE_GAP } from '../config';
 import { runPointsCalculation, getCalculationHistory, isCalculationRunning } from '../services/pointsCalculator';
@@ -361,8 +361,10 @@ router.get('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
 /**
  * PUT /api/admin/challenges/:date
  *
- * Creates or updates a daily challenge for a specific date.
- * Can either specify manual values or generate random ones.
+ * Updates the daily challenge of a specific date, with manual or random values.
+ * Only existing dailies can be changed: they are generated a year ahead, and
+ * creating one at a date without a frame would give it a "Daily #N" number that
+ * the yearly generation later hands out again (duplicate name, failed startup).
  *
  * AUTHENTICATION: Required (admin)
  *
@@ -390,7 +392,7 @@ router.get('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
  *     isManual: boolean,
  *     createdAt: string
  *   },
- *   created: boolean  // true if new, false if updated
+ *   created: false    // always false now; kept for older admin clients
  * }
  *
  * VALIDATION RULES (for manual challenges):
@@ -400,9 +402,12 @@ router.get('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
  * - Target must be between 101 and 999
  * - Tile/target combination must be unique
  *
+ * - Tiles must get within MAX_CLOSEST_POSSIBLE_GAP of the target
+ *
  * ERRORS:
  * - 400: Invalid date format
- * - 400: Validation error (tiles, target, or uniqueness)
+ * - 400: Validation error (tiles, target, reachability or uniqueness)
+ * - 404: No daily challenge on this date
  * - 500: Server error
  */
 router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Response) => {
@@ -414,6 +419,16 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
 
     if (isNaN(date.getTime())) {
       return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
+    }
+
+    // Checked first: nothing to compute for a date that can't be saved
+    const existing = await prisma.frame.findUnique({
+      where: { date },
+    });
+    if (!existing) {
+      return res.status(404).json({
+        error: 'No daily challenge on this date. Dailies are generated a year ahead; only existing ones can be edited.',
+      });
     }
 
     const { tiles, targetNumber, generateRandom } = req.body;
@@ -458,14 +473,9 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
       }
     }
 
-    // Check for existing challenge on this date
-    const existing = await prisma.frame.findUnique({
-      where: { date },
-    });
-
     // Check uniqueness (exclude current frame if updating)
     // This prevents duplicate tile/target combinations across all challenges
-    const isUnique = await isFrameUnique(finalTiles, finalTarget, existing?.id);
+    const isUnique = await isFrameUnique(finalTiles, finalTarget, existing.id);
     if (!isUnique) {
       return res.status(400).json({ error: 'This tile and target combination has already been used' });
     }
@@ -473,32 +483,15 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
     // isManual is true only for manually specified values, false for generated
     const isManual = !generateRandom;
 
-    let challenge;
-    if (existing) {
-      // UPDATE existing challenge
-      challenge = await prisma.frame.update({
-        where: { date },
-        data: {
-          tiles: finalTiles,
-          targetNumber: finalTarget,
-          closestPossible: finalClosest,
-          isManual,
-        },
-      });
-    } else {
-      // CREATE new challenge
-      const dailyNumber = await getNextDailyNumber(date);
-      challenge = await prisma.frame.create({
-        data: {
-          date,
-          tiles: finalTiles,
-          targetNumber: finalTarget,
-          closestPossible: finalClosest,
-          isManual,
-          name: `Daily #${dailyNumber}`,
-        },
-      });
-    }
+    const challenge = await prisma.frame.update({
+      where: { date },
+      data: {
+        tiles: finalTiles,
+        targetNumber: finalTarget,
+        closestPossible: finalClosest,
+        isManual,
+      },
+    });
 
     // Return the challenge with created flag
     res.json({
@@ -510,7 +503,7 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
         isManual: challenge.isManual,
         createdAt: challenge.createdAt,
       },
-      created: !existing,  // true if this was a new challenge
+      created: false,
     });
   } catch (error) {
     console.error('Create/update challenge error:', error);

@@ -379,7 +379,8 @@ function ChallengesTab() {
       const response = await adminApi.saveChallenge(editDate, { generateRandom: true });
       setEditTiles(response.challenge.tiles.map(String));
       setEditTarget(String(response.challenge.targetNumber));
-      setMessage(response.created ? 'Challenge created with random values' : 'Challenge updated with random values');
+      // Only existing dailies can be edited (server returns 404 for other dates)
+      setMessage('Challenge updated with random values');
       loadChallenges();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate random challenge');
@@ -421,11 +422,11 @@ function ChallengesTab() {
     setMessage('');
 
     try {
-      const response = await adminApi.saveChallenge(editDate, { tiles, targetNumber: target });
+      await adminApi.saveChallenge(editDate, { tiles, targetNumber: target });
       if (editing) {
         closeEdit();
       } else {
-        setMessage(response.created ? 'Challenge created successfully' : 'Challenge updated successfully');
+        setMessage('Challenge updated successfully');
       }
       loadChallenges();
     } catch (err) {
@@ -481,7 +482,7 @@ function ChallengesTab() {
         role={editing ? 'dialog' : undefined}
         aria-modal={editing || undefined}
       >
-        <h3>{editDate ? `Edit ${challenges.find(c => c.date.startsWith(editDate))?.name ?? editDate} - ${formatDate(editDate)}` : 'Create New Challenge'}</h3>
+        <h3>{editDate ? `Edit ${challenges.find(c => c.date.startsWith(editDate))?.name ?? editDate} - ${formatDate(editDate)}` : 'Edit a challenge (pick a date)'}</h3>
 
         {message && <div className="auth-message">{message}</div>}
         {error && <div className="auth-error">{error}</div>}
