@@ -14,12 +14,13 @@
  *
  * CAPABILITIES:
  * - View daily challenges (15 days past to 15 days future)
- * - Create or edit future daily challenges
+ * - Edit future daily challenges (they are generated a year ahead, never created here)
  * - Generate random challenges or set manual values
  * - View play statistics (play count, success rate)
  *
  * RESTRICTIONS:
- * - Cannot edit today's or past challenges (to maintain fairness)
+ * - Cannot edit today's or past challenges (to maintain fairness): enforced here,
+ *   not only by the admin UI, so a direct API call can't change a frame people played
  * - Manual challenges are validated for game rules
  * - Duplicate tile/target combinations are rejected
  *
@@ -30,7 +31,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
-import { validateFrame, isFrameUnique, generateUniqueFrame, ensureYearOfChallenges, isTooFarFromTarget } from '../services/frameGenerator';
+import { validateFrame, isFrameUnique, generateUniqueFrame, ensureYearOfChallenges, isTooFarFromTarget, getDailyDateKey } from '../services/frameGenerator';
 import { closestPossible } from '../services/frameSolver';
 import { MAX_CLOSEST_POSSIBLE_GAP } from '../config';
 import { runPointsCalculation, getCalculationHistory, isCalculationRunning } from '../services/pointsCalculator';
@@ -406,6 +407,7 @@ router.get('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
  *
  * ERRORS:
  * - 400: Invalid date format
+ * - 400: Date is today or in the past
  * - 400: Validation error (tiles, target, reachability or uniqueness)
  * - 404: No daily challenge on this date
  * - 500: Server error
@@ -419,6 +421,12 @@ router.put('/challenges/:date', requireAdmin, async (req: AdminRequest, res: Res
 
     if (isNaN(date.getTime())) {
       return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
+    }
+
+    // Today's and past dailies may already have been played: changing them would
+    // rewrite a frame under its players' results and leaderboards
+    if (date <= getDailyDateKey()) {
+      return res.status(400).json({ error: "Only future dailies can be edited, not today's or past ones." });
     }
 
     // Checked first: nothing to compute for a date that can't be saved

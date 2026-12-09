@@ -629,6 +629,7 @@ Updates the existing daily of that date (new tiles and target, same date and nam
 
 **Errors:**
 - 400: invalid date format
+- 400: "Only future dailies can be edited, not today's or past ones."
 - 400: invalid tiles or target, combination already used, or tiles that can't get within 5 of the target, e.g. "These tiles can't get closer than 384 (430 away). A challenge must be reachable within 5." (see 7.6)
 - 404: "No daily challenge on this date. Dailies are generated a year ahead; only existing ones can be edited."
 
@@ -996,12 +997,10 @@ All colors are defined as CSS custom properties in the `:root` block at the top 
 ### 9.2 Capabilities
 
 1. **View Challenges**: 30-day window (15 past, 15 future)
-2. **Edit Existing Future Dailies**: only dailies that already exist (generated a year ahead) can be edited, never created; the date and "Daily #N" name stay the same. The admin UI only offers dates after today.
+2. **Edit Existing Future Dailies**: only dailies that already exist (generated a year ahead) can be edited, never created; the date and "Daily #N" name stay the same. Today's and past dailies can't be edited, since players may have played them: the admin UI only offers later dates, and the server refuses the others too.
 3. **Manual Entry**: Set specific tiles and target
 4. **Random Generation**: Generate unique random values
 5. **Statistics**: View play count and success rate
-
-**Known gap:** "not today, not the past" is only enforced by the admin UI. The server (`PUT /api/admin/challenges/:date`) accepts any date that has a daily, including one already played. The header comment of `server/src/routes/admin.ts` still claims the server refuses them.
 
 ### 9.3 Validation Rules
 
@@ -1156,19 +1155,17 @@ Verification and password reset emails are sent through Resend (`server/src/serv
 *Reviewed 2026-12-09.*
 
 1. **Rate Limiting**: No rate limiting on auth endpoints
-2. **Input Validation**: The server trusts the submitted result. `POST /api/game/frame/:id/submit` compares `result` with the target but does not replay `expression` against the tiles
-3. **Admin date check**: editing today's or past dailies is only blocked by the admin UI (see 9.2)
-4. **Testing**: No automated tests; features are tested by hand on a throwaway local database and with a headless browser
-5. **Link previews**: a shared `/play/...` link shows the site's generic preview, not the frame (would need meta tags rendered by the server)
-6. **Friend requests**: clicking Cancel on a stale pending request that was already accepted removes the friendship. Accepted as low risk
-7. **67words**: not deployed (no domain, no Vercel project); runs locally only
+2. **No anti-cheat, by decision**: the server trusts the submitted result (`POST /api/game/frame/:id/submit` compares `result` with the target and does not replay `expression` against the tiles). Not to be fixed: a player who wants to cheat can always look up the answer and solve the frame in 5 seconds, so checking the expression would stop nobody
+3. **Testing**: No automated tests; features are tested by hand on a throwaway local database and with a headless browser
+4. **Link previews**: a shared `/play/...` link shows the site's generic preview, not the frame (would need meta tags rendered by the server)
+5. **Friend requests**: clicking Cancel on a stale pending request that was already accepted removes the friendship. Accepted as low risk
+6. **67words**: not deployed (no domain, no Vercel project); runs locally only
 
 ### 13.2 Recommended Improvements
 
 1. **Rate Limiting**: Add express-rate-limit middleware (new dependency, to discuss)
-2. **Server-Side Validation**: Replay the submitted expression against the tiles
-3. **Accessibility**: Screen reader support, keyboard navigation
-4. **Testing**: Add unit tests, starting with pure services (`frameSolver`, `solvability`)
+2. **Accessibility**: Screen reader support, keyboard navigation
+3. **Testing**: Add unit tests, starting with pure services (`frameSolver`, `solvability`)
 
 ### 13.3 Implemented Since the First Version
 
