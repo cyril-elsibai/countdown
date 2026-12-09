@@ -169,6 +169,7 @@ export interface PreviousResult {
   solved: boolean;        // Whether they solved it
   duration: number | null; // Time taken in seconds
   result: number | null;   // Their final result
+  expression?: string | null; // Their steps once solved, e.g. "(75 * 7) -> (10 - 1) -> (525 - 9)"
 }
 
 /**

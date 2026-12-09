@@ -60,7 +60,8 @@ const router = Router();
  *   previousResult: {            // Null if not played yet
  *     solved: boolean,
  *     duration: number | null,
- *     result: number | null
+ *     result: number | null,
+ *     expression: string | null  // Their steps, e.g. "(75 * 7) -> (10 - 1) -> (525 - 9)"; only when solved
  *   } | null
  * }
  *
@@ -106,7 +107,7 @@ router.get('/daily', optionalAuth, async (req: AuthRequest, res: Response) => {
 
     // Initialize response data for timing and previous results
     let startedAt: Date | null = null;
-    let previousResult: { solved: boolean; duration: number | null; result: number | null } | null = null;
+    let previousResult: { solved: boolean; duration: number | null; result: number | null; expression: string | null } | null = null;
 
     // For logged-in users, handle attempt tracking
     if (req.userId) {
@@ -120,13 +121,15 @@ router.get('/daily', optionalAuth, async (req: AuthRequest, res: Response) => {
           solved: true,
           duration: true,
           result: true,
+          expression: true,
         },
       });
 
       if (existingResult) {
-        // User already played - return their previous result
-        // Frontend will show "Already Solved" banner
-        previousResult = existingResult;
+        // User already played - return their previous result.
+        // The steps only once solved: the client offers "Show my solution" for a solved
+        // frame, and an unsolved attempt's partial steps have no use there.
+        previousResult = { ...existingResult, expression: existingResult.solved ? existingResult.expression : null };
       } else {
         // User hasn't played yet - create or get their attempt record
         // This tracks when they started for accurate duration calculation
@@ -784,7 +787,8 @@ router.get('/frame/:id/shared', optionalAuth, async (req: AuthRequest, res: Resp
  *   previousResult: {
  *     solved: boolean,
  *     duration: number | null,
- *     result: number | null
+ *     result: number | null,
+ *     expression: string | null  // Their steps, e.g. "(75 * 7) -> (10 - 1) -> (525 - 9)"; only when solved
  *   } | null
  * }
  *
@@ -809,7 +813,7 @@ router.get('/frame/:id/play', requireAuth, async (req: AuthRequest, res: Respons
 
     // Initialize response data
     let startedAt: Date | null = null;
-    let previousResult: { solved: boolean; duration: number | null; result: number | null } | null = null;
+    let previousResult: { solved: boolean; duration: number | null; result: number | null; expression: string | null } | null = null;
 
     // Check if user has already played this frame
     const existingResult = await prisma.gameResult.findFirst({
@@ -821,12 +825,13 @@ router.get('/frame/:id/play', requireAuth, async (req: AuthRequest, res: Respons
         solved: true,
         duration: true,
         result: true,
+        expression: true,
       },
     });
 
     if (existingResult) {
-      // User already played - return their previous result
-      previousResult = existingResult;
+      // User already played - return their previous result (steps only once solved, as in /daily)
+      previousResult = { ...existingResult, expression: existingResult.solved ? existingResult.expression : null };
     } else {
       // User hasn't played yet - create or get their attempt record
       const attempt = await prisma.dailyAttempt.upsert({

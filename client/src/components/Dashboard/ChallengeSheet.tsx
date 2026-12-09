@@ -5,7 +5,7 @@
  *
  * Bottom sheet opened by tapping a calendar day. Replaces the old hover
  * tooltip, which didn't work on phones. Shows how the day went for everyone,
- * your own result, and the actions (play / try again / leaderboard).
+ * your own result, and the actions (play / try again / view / leaderboard).
  *
  * @module client/components/Dashboard/ChallengeSheet
  */
@@ -73,6 +73,7 @@ export default function ChallengeSheet({ challenge, onPlay, onViewLeaderboard, o
         <div className="pair">
           {canPlay && <button className="btn ink" onClick={onPlay}>Play</button>}
           {canRetry && <button className="btn ink" onClick={onPlay}>Try again</button>}
+          {result?.solved && <button className="btn ink" onClick={onPlay}>View</button>}
           <button className="btn line" onClick={onViewLeaderboard}>Leaderboard</button>
         </div>
       </div>

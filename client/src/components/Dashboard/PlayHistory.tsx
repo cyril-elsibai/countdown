@@ -92,11 +92,10 @@ export default function PlayHistory({ onPlayFrame, onSelectFrame }: PlayHistoryP
                     ) : (
                       <span className="chip none">Not finished</span>
                     )}
-                    {!item.solved && (
-                      <button className="btn line mini" onClick={() => onPlayFrame(item.frameId, item.name ?? undefined)}>
-                        Play
-                      </button>
-                    )}
+                    {/* Same action either way: a solved frame opens read-only, with "Show my solution" */}
+                    <button className="btn line mini" onClick={() => onPlayFrame(item.frameId, item.name ?? undefined)}>
+                      {item.solved ? 'View' : 'Play'}
+                    </button>
                   </span>
                 </li>
               ))}

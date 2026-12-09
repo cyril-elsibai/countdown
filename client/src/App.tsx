@@ -56,6 +56,18 @@ if (BOOT_INVITE || BOOT_GROUP) {
 }
 const hasPendingInvite = () => !!(localStorage.getItem('pendingInvite') || localStorage.getItem('pendingGroup'));
 
+const BOARD_ROWS = 5;
+
+// Reads a stored solution, "(75 * 7) -> (10 - 1) -> (525 - 9)", back into steps with the
+// board's operators. Null when it isn't in that format (old or test rows): "Show my
+// solution" is then not offered rather than showing a broken board.
+const parseSolution = (expression: string | null | undefined) => {
+  if (!expression) return null;
+  const steps = expression.split(' -> ').map(step => step.match(/^\((\d+) ([-+*/]) (\d+)\)$/));
+  if (steps.length > BOARD_ROWS || steps.some(match => !match)) return null;
+  return steps.map(match => ({ num1: match![1], op: match![2] === '*' ? '×' : match![2], num2: match![3] }));
+};
+
 
 export default function App() {
   // Check if we're on the admin page
@@ -133,6 +145,8 @@ export default function App() {
   const [countdownNumber, setCountdownNumber] = useState(3);
   const [shakeRow, setShakeRow] = useState<number | null>(null);
   const [resultClosed, setResultClosed] = useState(false);
+  // A solved frame opened again shows an empty board until "Show my solution"
+  const [solutionShown, setSolutionShown] = useState(false);
   const [winStats, setWinStats] = useState<UserStats | null>(null);
 
   const startTimeRef = useRef(Date.now());
@@ -305,12 +319,13 @@ export default function App() {
     }
   }, []);
 
-  // Redirect to dashboard if the current frame has already been solved
+  // Opening the app on an already-solved daily goes to the dashboard. A frame opened
+  // on purpose (View, /play/:id) stays: it shows read-only, with "Show my solution".
   useEffect(() => {
-    if (previousResult?.solved && user && !gameWon) {
+    if (previousResult?.solved && user && !gameWon && currentRoute === 'home') {
       navigateToDashboard();
     }
-  }, [previousResult, user, gameWon]);
+  }, [previousResult, user, gameWon, currentRoute]);
 
   // Initialize game — load shared frame directly if URL contains /play/:id and user is logged in
   useEffect(() => {
@@ -434,6 +449,7 @@ export default function App() {
       const { frame: fetchedFrame, startedAt, previousResult: prevResult } = response;
 
       setFrame(fetchedFrame);
+      setSolutionShown(false);
       setTarget(fetchedFrame.targetNumber);
       setPreviousResult(prevResult);
       setDailyPlayed(!!prevResult);
@@ -634,6 +650,7 @@ export default function App() {
       const { frame: fetchedFrame, startedAt, previousResult: prevResult } = response;
 
       setFrame(fetchedFrame);
+      setSolutionShown(false);
       setTarget(fetchedFrame.targetNumber);
       setPreviousResult(prevResult);
 
@@ -720,6 +737,7 @@ export default function App() {
       window.history.pushState({}, '', `/play/${fetchedFrame.id}`);
 
       setFrame(fetchedFrame);
+      setSolutionShown(false);
       setTarget(fetchedFrame.targetNumber);
       setPreviousResult(null); // New random frame, no previous result
 
@@ -999,6 +1017,60 @@ export default function App() {
     });
 
     setCurrentBest(best);
+  };
+
+  // Replays the stored steps of a solved frame onto the board. Tiles and results are
+  // used up exactly as playing them would, so the keyboard below matches the board.
+  const showSolution = () => {
+    const steps = parseSolution(previousResult?.expression);
+    if (!frame || !steps) return;
+
+    const cards: KeyState[] = frame.tiles.map(tile => ({ value: String(tile), used: false, inactive: false }));
+    const calcKeys: KeyState[] = Array(4).fill(null).map(() => ({ value: '', used: false, inactive: true }));
+    const newRows: Row[] = Array(BOARD_ROWS).fill(null).map(() => ({
+      num1: { value: '', filled: false, active: false },
+      operator: { value: '', filled: false, active: false },
+      num2: { value: '', filled: false, active: false },
+      result: { value: '', filled: false, active: false },
+    }));
+
+    // A step's number comes from an unused starting tile first, otherwise from an earlier result
+    const useUp = (value: string) => {
+      const card = cards.findIndex(c => !c.used && c.value === value);
+      if (card !== -1) { cards[card] = { ...cards[card], used: true, inactive: true }; return; }
+      const calc = calcKeys.findIndex(k => !k.used && k.value === value);
+      if (calc !== -1) calcKeys[calc] = { ...calcKeys[calc], used: true, inactive: true };
+    };
+
+    for (let i = 0; i < steps.length; i++) {
+      const { num1, op, num2 } = steps[i];
+      const step = calculateResult(parseInt(num1), op, parseInt(num2));
+      // A step that can't be computed means a corrupt row: leave the board as it is
+      if (step.error) return;
+      useUp(num1);
+      useUp(num2);
+      newRows[i] = {
+        num1: { value: num1, filled: true, active: false },
+        operator: { value: op, filled: true, active: false },
+        num2: { value: num2, filled: true, active: false },
+        result: { value: step.value, filled: true, active: false },
+      };
+      // As in play, a result becomes a key for later steps; the winning one doesn't
+      if (i < steps.length - 1) {
+        const empty = calcKeys.findIndex(k => !k.value);
+        if (empty !== -1) calcKeys[empty] = { value: step.value, used: false, inactive: false };
+      }
+    }
+
+    setRows(newRows);
+    setInitCards(cards);
+    setCalculatedKeys(calcKeys);
+    setSolutionShown(true);
+  };
+
+  const hideSolution = () => {
+    resetGame();
+    setSolutionShown(false);
   };
 
   const resetGame = () => {
@@ -1397,7 +1469,12 @@ export default function App() {
         </div>
 
         <div className={`closest${gamePhase !== 'playing' ? ' game-hidden' : ''}`}>
-          {currentBest > 0 ? (
+          {previousResult?.solved && !gameWon && parseSolution(previousResult.expression) ? (
+            /* Solved earlier: the board starts empty so the frame can be retried in your head */
+            <button className="btn text" onClick={solutionShown ? hideSolution : showSolution}>
+              {solutionShown ? 'Hide my solution' : 'Show my solution'}
+            </button>
+          ) : currentBest > 0 ? (
             <>
               <span>Closest</span>
               <span className={`chip ${band(currentBest)}`}>{currentBest}</span>
@@ -1409,18 +1486,19 @@ export default function App() {
         </div>
 
         {/* Calculation rows. Result tiles take the distance color: exact / within 10 / further */}
+        {/* No cursor on a locked board: nothing can be typed there */}
         <div className={`board${gamePhase !== 'playing' ? ' game-hidden' : ''}`}>
           {rows.map((row, rowIndex) => {
             const resultBand = row.result.filled ? band(parseInt(row.result.value)) : '';
             return (
               <div key={rowIndex} className={`eqrow${shakeRow === rowIndex ? ' shake' : ''}`}>
-                <div className={`cell${row.num1.filled ? ' filled' : ''}${row.num1.active ? ' cursor' : ''}`}>
+                <div className={`cell${row.num1.filled ? ' filled' : ''}${row.num1.active && !locked ? ' cursor' : ''}`}>
                   {row.num1.value}
                 </div>
-                <div className={`cell op${row.operator.filled ? ' filled' : ''}${row.operator.active ? ' cursor' : ''}`}>
+                <div className={`cell op${row.operator.filled ? ' filled' : ''}${row.operator.active && !locked ? ' cursor' : ''}`}>
                   {displayOp(row.operator.value)}
                 </div>
-                <div className={`cell${row.num2.filled ? ' filled' : ''}${row.num2.active ? ' cursor' : ''}`}>
+                <div className={`cell${row.num2.filled ? ' filled' : ''}${row.num2.active && !locked ? ' cursor' : ''}`}>
                   {row.num2.value}
                 </div>
                 <div className="eq">=</div>
