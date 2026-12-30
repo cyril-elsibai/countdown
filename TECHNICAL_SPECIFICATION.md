@@ -795,7 +795,7 @@ Like the TV show, some frames have no exact solution, and recognizing that is pa
 
 **Where players see it:**
 - Calendar day sheet (`ChallengeSheet.tsx`): a "Solvable: Yes / No" row. Not on the calendar grid. A past daily with no exact solution keeps its "Try again" button on purpose: the player knows to aim for the closest.
-- "Jump to" (`Shortcuts.tsx`): a row "Solvable, you didn't solve it", listing frames the player played without solving that have an exact solution, newest first. Today's daily and later dailies are never listed.
+- "Jump to" (`Shortcuts.tsx`): a row "Solvable, you didn't solve it", listing frames the player played without solving that have an exact solution, newest first. Today's daily and later dailies are never listed. See 8.5 for the whole block.
 
 **API:**
 - `GET /api/dashboard/history`: each challenge carries `solvable: boolean | null`.
@@ -983,6 +983,24 @@ All colors are defined as CSS custom properties in the `:root` block at the top 
 | `--gray-666` | `#666` |
 | `--gray-333` | `#333` |
 | `--gray-222` | `#222` |
+
+### 8.5 "Jump to" Suggestions
+
+Block at the top of the dashboard's Daily tab (`client/src/components/Dashboard/Shortcuts.tsx`), fed by `GET /api/dashboard/suggestions`. Four categories, in this order:
+
+1. "Solved by [friend]": a friend solved it, you haven't (played or not)
+2. "Not played yet"
+3. "Others solved it, you didn't"
+4. "Solvable, you didn't solve it" (see 7.6)
+
+**Rules:**
+- A daily is listed once. If a friend solved it, it is always listed under the friend's name, never in another category.
+- The newest item of each category comes first, then the second newest of each, and so on. There is no rotation: an item stays until it is solved or a newer one takes its place.
+- 2 rows are shown (`COLLAPSED_ROWS`). "Show more" reveals the rest, up to 10 rows in total (`MAX_ROWS`); "Show less" folds them back. The button is hidden when there is nothing more to show.
+- "+N more" (how many others the category holds) is only written while the list is folded.
+- The server sends at most 5 items per category, plus the full count.
+
+**Example:** Daily #348 (14 Dec) was solved by a friend, and 29 Dec by a stranger. The block shows "Solved by [friend]" for the 14th and "Others solved it" for the 29th. Once the player solves the 29th, the 14th keeps the friend's name.
 
 ---
 
